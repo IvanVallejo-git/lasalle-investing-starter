@@ -1,3 +1,3 @@
-student = "Alumno de ejemplo"
+student = "Ivan Vallejo"
 # Son ejemplos. Puedes sustituirlos por otras acciones con datos disponibles.
 tickers = ["AAPL", "MSFT", "NVDA", "META", "GOOGL", "AMZN", "TSLA", "JPM", "V", "NFLX"]

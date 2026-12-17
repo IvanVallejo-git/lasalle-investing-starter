@@ -10,6 +10,7 @@ from prepare import read_raw, write_csv
 
 
 def run():
+    # Fase 1 (Extracción): localiza el último manifest.json en raw, lee los datos originales y crea la sesión de Spark.
     manifests = sorted((ROOT / "lake/raw/yahoo").glob("*/manifest.json"))
     if not manifests:
         raise ValueError("Faltan los datos raw incluidos.")
@@ -19,11 +20,15 @@ def run():
              .config("spark.sql.shuffle.partitions", "2").getOrCreate())
     spark.sparkContext.setLogLevel("ERROR")
     try:
+        # Fase 2 (Transformación): valida duplicados/fechas/precios, calcula retornos y volatilidad y genera features.
         prices = spark.createDataFrame(rows).withColumn("date", F.to_date("date"))
         if prices.groupBy("ticker", "date").count().filter("count > 1").count():
             raise ValueError("Claves duplicadas.")
         if prices.filter(F.col("date").isNull() | F.col("close").isNull() | (F.col("close") <= 0)).count():
             raise ValueError("Fechas o precios inválidos.")
+        # Validación extra sobre que no haya fechas futuras
+        if prices.filter(F.col("date") > F.current_date()).count():
+            raise ValueError("Fechas futuras detectadas.")
         ordered = Window.partitionBy("ticker").orderBy("date")
         rolling = ordered.rowsBetween(-19, 0)
         frame = prices.withColumn("daily_return", F.col("close") / F.lag("close", 1).over(ordered) - 1)
@@ -38,6 +43,7 @@ def run():
             raise ValueError("Faltan al menos 61 sesiones para alguna empresa.")
         if features.select("snapshot_date").distinct().count() != 1:
             raise ValueError("Las fechas finales no coinciden.")
+        # Fase 3 (Escritura): guarda Parquet particionado, relee para comprobar, exporta CSV y escribe quality.json.
         lake = ROOT / "lake"
         (prices.withColumn("year", F.year("date")).withColumn("month", F.month("date"))
          .write.mode("overwrite").partitionBy("year", "month").parquet(str(lake / "clean/prices")))
