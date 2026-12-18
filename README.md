@@ -1,161 +1,121 @@
-# LaSalle Investing · repositorio de partida
+# LaSalle Investing — RA1 (Market Data Lake)
 
-Base común de los proyectos del curso: **datos ya descargados, ETL de referencia, selección Top 3 y API funcional**. Se mantiene el mismo código de selección inicial para todos. Cambiar la estrategia es opcional.
+**Alumno:** Ivan Vallejo  
+**Repositorio:** `https://github.com/IvanVallejo-git/lasalle-investing-starter` (fork de `ericbellet/lasalle-investing-starter`)
 
-La plataforma del campeonato la mantiene el profesor. Quien quiera colaborar puede proponer mejoras mediante issues y pull requests en [el repositorio de la plataforma](https://github.com/ericbellet/proyecto_lasalle_2026_2027). Esa colaboración es voluntaria.
+---
 
-## 1. Crea tu repositorio en GitHub
+## 1. Configuración y entorno
 
-Un **fork** es tu copia del proyecto del profesor dentro de GitHub. Primero creas esa copia en tu cuenta y después la descargas al ordenador con `git clone`.
+* **Universo de instrumentos (`config.toml`):** 10 acciones (`AAPL`, `MSFT`, `NVDA`, `META`, `GOOGL`, `AMZN`, `TSLA`, `JPM`, `V` —Visa—, `NFLX`), con granularidad **diaria** en el rango histórico del **1 de abril al 22 de octubre de 2026** (`2026-04-01` a `2026-10-22`, 1.420 filas en el snapshot)
+* **Instalación y arranque local (Windows / PowerShell):**
+  ```powershell
+  uv sync --locked --python 3.11
+  uv run python publish.py
+  uv run python -m uvicorn app:app --reload
+  ```
+* **API local:** `http://127.0.0.1:8000/api/predictions` (devuelve 9 selecciones: Top 3 con `rank` 1, 2 y 3 para `1W`, `1M` y `3M`, manteniendo el mismo `generated_at` entre consultas consecutivas y tras reiniciar)
 
-### A. Hacer el fork en tu cuenta
+---
 
-1. Abre [GitHub](https://github.com) e inicia sesión con **Sign in**. Si todavía no tienes una cuenta personal, créala antes de continuar.
-2. Abre [ericbellet/lasalle-investing-starter](https://github.com/ericbellet/lasalle-investing-starter). Comprueba el propietario y el nombre para asegurarte de que estás en la base del alumnado.
-3. Busca **Fork** arriba a la derecha, junto a las notificaciones y las estrellas. Pulsa el botón. Si aparece un menú, elige **Create a new fork**.
+## 2. Capas, diccionario de datos y artefactos trabajados
 
-![Botón Fork señalado en el repositorio real de partida](docs/github-fork.png)
+* **`lake/raw/yahoo/<descarga>/`:** ficheros JSON por ticker y `manifest.json` (por ejemplo, en `lake/raw/yahoo/20261023T182525773928Z/`)
+* **`clean/` y `curated/`:** datos normalizados y tablas de características (`features.parquet`, `features.csv`) generadas por el proceso ETL
+* **`reports/`:** `reports/quality.json` y `reports/selection.json` junto a los artefactos
+* **`artifacts/predictions.json`:** artefacto servido por la API (`GET /api/predictions`) con `"student": "Ivan Vallejo"`, `"generated_at"` con fecha y zona horaria, y 9 elementos en `"predictions"` (3 de `1W`, 3 de `1M` y 3 de `3M`)
 
-4. En el formulario, elige estos valores:
+### Diccionario de datos (`raw` → `clean`)
 
-| Campo | Qué debes poner |
-|---|---|
-| **Owner** | Tu usuario personal de GitHub |
-| **Repository name** | `lasalle-investing-starter`; conserva el nombre para seguir los comandos del curso |
-| **Description** | Opcional; puedes mantener la que aparece |
-| **Copy the main branch only** | Mantén la casilla marcada para copiar la rama de trabajo inicial |
+| Campo en `clean` (`prices.csv`) | Origen en `raw` (`AAPL.json`) | Tipo original → Tipo limpio | Transformación realizada |
+| :--- | :--- | :--- | :--- |
+| `ticker` | `chart.result[0].meta.symbol` | `string` → `string` | Símbolo del instrumento en cada fila diaria |
+| `date` | `chart.result[0].timestamp[i]` | `int` (Unix epoch, s) → `date` (`YYYY-MM-DD`) | Conversión de timestamp a fecha ISO |
+| `close` | `chart.result[0].indicators.quote[0].close[i]` | `float` → `float` | Precio de cierre emparejado por índice `i`, manteniendo la moneda original (`USD` en `meta.currency`)
 
-5. Pulsa el botón verde **Create fork**, al final del formulario. Espera a que GitHub abra tu nuevo repositorio.
-6. Comprueba que el propietario que aparece arriba es **tu usuario**. Debajo del nombre verás **forked from ericbellet/lasalle-investing-starter**: esa referencia confirma el origen de la copia.
+---
 
-**Resultado:** ya tienes tu repositorio en GitHub. Todavía no has descargado sus archivos al ordenador. Si GitHub indica que ya tienes un fork, abre esa copia desde tu cuenta y continúa con el apartado B.
+## 3. ETL con PySpark y pruebas de validación
 
-### B. Descargar tu fork al ordenador
+Ejecución del ETL con Docker:
 
-1. Entra en tu fork y pulsa **Code → Local → HTTPS**.
-2. Copia la URL completa con el botón de copiar. Comprueba que el propietario de la URL es tu usuario.
-3. Abre una terminal en la carpeta donde quieras guardar el trabajo. Escribe `git clone`, deja un espacio, pega la URL copiada y pulsa Intro. No escribas literalmente `TU_USUARIO`.
-4. Espera a que termine la descarga. Aparecerá la carpeta `lasalle-investing-starter`.
-5. Entra en ella y comprueba la conexión con GitHub:
-
-```bash
-cd lasalle-investing-starter
-git remote -v
-```
-
-Las líneas de `origin` deben apuntar a tu fork, con tu usuario como propietario. Al terminar debes tener **el fork en GitHub y la carpeta del proyecto en tu ordenador**.
-
-### C. Instalar las dependencias
-
-Desde esa misma carpeta, ejecuta:
-
-```bash
-uv sync --locked --python 3.11
-```
-
-Referencia: [documentación oficial de GitHub sobre forks](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/fork-a-repo).
-
-## 2. Arranca la API con los datos incluidos
-
-```bash
-uv run uvicorn app:app --reload
-```
-
-Abre [las selecciones](http://127.0.0.1:8000/api/predictions), [el estado](http://127.0.0.1:8000/api/health) o [Swagger](http://127.0.0.1:8000/docs). La respuesta inicial ya contiene nueve selecciones: tres de `1W`, tres de `1M` y tres de `3M`. El nombre inicial es un ejemplo.
-
-## 3. Configura tu nombre, acciones y fondos
-
-Edita `config.toml`: escribe el nombre con el que te ha registrado el profesor y tu lista de tickers. **Puedes elegir acciones de cualquier país, fondos de inversión y ETF.** El snapshot inicial no limita tu universo. Comprueba el identificador, moneda e histórico de cada instrumento y que la plataforma pueda recuperar su cotización o valor liquidativo al resolver las selecciones. Necesitas al menos tres instrumentos distintos con datos suficientes.
-
-Con el universo inicial puedes publicar de inmediato:
-
-```bash
-uv run python publish.py
-```
-
-Recarga `/api/predictions`: debe aparecer tu nombre. Dos consultas conservan la misma fecha y resultado. Para detener el servidor utiliza `Ctrl+C`.
-
-Si añades una acción sin datos, el publicador lo indica y conserva la última salida correcta. Descargar nuevas acciones requiere actualizar la entrada como explica el apartado 7.
-
-## 4. Localiza los datos raw y el Data Lake
-
-**Raw es la respuesta original del proveedor, guardada antes de limpiar o transformar.** En esta base está en `lake/raw/yahoo/<descarga>/`. Cada JSON contiene la respuesta literal de una empresa; `manifest.json` guarda URL, fecha de descarga y huella SHA-256.
-
-```text
-lake/
-  raw/yahoo/<descarga>/<TICKER>.json
-  raw/yahoo/<descarga>/manifest.json
-  clean/prices.csv
-  curated/features.csv
-artifacts/predictions.json
-reports/quality.json
-reports/selection.json
-```
-
-El snapshot incluido contiene **1.420 cierres diarios reales de diez empresas, del 1 de abril al 22 de octubre de 2026**. Su procedencia está en [DATOS.md](DATOS.md). Es una copia fija: no se actualiza por consultar la API. Comprueba su fecha antes de utilizarla en un ciclo nuevo.
-
-No cambies los originales para arreglar datos. Corrige la transformación y escribe en clean o curated. Una nueva descarga crea otra carpeta raw. El cargador comprueba las huellas para detectar cambios accidentales.
-
-## 5. Ejecuta el ETL con PySpark
-
-Necesitas Docker en funcionamiento. Desde la raíz de tu copia:
-
-```bash
+```powershell
 docker compose run --rm etl
-uv run python publish.py
 ```
 
-La primera ejecución descarga la imagen de Spark. El contenedor procesa los originales incluidos, guarda Parquet en `lake/clean/prices/` y `lake/curated/features/`, relee los precios y actualiza el informe de calidad. También exporta `lake/curated/features.csv`, que utiliza el publicador.
+### Prueba 1: detección de cambio en `raw`
+Al ejecutar `docker compose run --rm etl` con un directorio de prueba alterado (`lake/raw/yahoo/20261217_test_future`) sin actualizar su `sha256` en el manifiesto, se detiene con `ValueError: El raw ha cambiado: /workspace/lake/raw/yahoo/20261217_test_future/AAPL.json`.
 
-Inspecciona `reports/quality.json`: el snapshot inicial debe producir 1.420 precios, diez empresas y la misma cantidad al releer Parquet. Los ficheros Parquet generados están excluidos de Git; conserva evidencias y las instrucciones para reproducirlos.
+> ![alt text](imgs-readme/image.png)
 
-El fichero `prepare.py` es el preparador Python del snapshot de referencia. RA1 trabaja con `etl_spark.py`; no basta con ejecutar únicamente el preparador.
+### Prueba 2: detección de fechas futuras (`ValueError: Fechas futuras detectadas.`)
+1. Crear un directorio de prueba copiando el snapshot original:
+   ```powershell
+   New-Item -ItemType Directory -Force -Path lake\raw\yahoo\20261217_test_future | Out-Null
+   Copy-Item -Path lake\raw\yahoo\20261023T182525773928Z\* -Destination lake\raw\yahoo\20261217_test_future -Recurse -Force
+   ```
+2. Modificar un timestamp en `AAPL.json` por uno futuro (por ejemplo `1893456000`, `2030-01-01`) y calcular el nuevo hash SHA-256:
+   ```powershell
+   (Get-FileHash lake\raw\yahoo\20261217_test_future\AAPL.json -Algorithm SHA256).Hash.ToLower()
+   ```
+   *(Hash obtenido: `2f786198b23fc5c59400b0ec95339de1cb6952f8d56107597dc12c0494d33d1f`)*
+3. Sustituir el `sha256` de `AAPL.json` dentro del `manifest.json` de `20261217_test_future`.
+4. Ejecutar `docker compose run --rm etl` y comprobar que salta `ValueError: Fechas futuras detectadas.`.
 
-## 6. Mantén la selección común o cámbiala
+> ![alt text](imgs-readme/image-1.png)
 
-`strategy.py` contiene la función común `score(row, horizon)`. Puedes dejarla como viene. El resto del trabajo se centra en datos, calidad, organización y reproducción.
+5. Reejecución limpia tras la prueba: `{"engine": "pyspark", "prices": 1420, "companies": 10, "parquet_reread": 1420}`.
 
-Si quieres otro criterio para el Top 3, modifica esa función, documenta el cambio y ejecuta `uv run python publish.py`. El publicador aplica la regla al universo configurado y toma las tres primeras acciones de cada horizonte. No cambies el contrato HTTP.
+> ![alt text](imgs-readme/image-2.png)
 
-Los candidatos completos se guardan en `reports/selection.json`. Un score ordena empresas y no debe presentarse como una probabilidad.
+---
 
-## 7. Actualizar o ampliar datos
+## 4. Investigación de fuentes alternativas
 
-El arranque no necesita ninguna descarga. Para actualizar la muestra con el adaptador incluido, configura primero los tickers y elige un rango con al menos 61 sesiones válidas por empresa:
+El snapshot inicial incluido en el repositorio (`lake/raw/yahoo/20261023T182525773928Z/`, con 1.420 cierres diarios de diez empresas del 1 de abril al 22 de octubre de 2026) permite arrancar sin descargar datos. Para continuar o ampliar el proyecto se han comparado dos proveedores reales:
 
-```bash
-uv run python download.py --start 2026-04-01 --end 2026-10-22
-docker compose run --rm etl
-uv run python publish.py
-```
+### Comparación de alternativas
 
-Adapta las fechas al periodo que necesites. Este adaptador utiliza un acceso web de Yahoo Finance que puede cambiar; no es una API oficial garantizada. Investiga otras fuentes y sustituye el adaptador si ofrecen mejor cobertura, histórico, documentación o condiciones para tu caso. Conserva siempre las respuestas raw y su procedencia.
+| Criterio | Twelve Data | Alpha Vantage |
+| :--- | :--- | :--- |
+| **Tipo de dato** | Series temporales OHLCV (`time_series`), cotizaciones, precios y más de 100 indicadores técnicos en JSON/CSV | Series temporales de precios, indicadores técnicos y estados financieros |
+| **Cobertura de empresas** | Cubre acciones de EE. UU. (`AAPL`, `MSFT`, `NVDA`, `META`, `GOOGL`, `AMZN`, `TSLA`, `JPM`, `V`, `NFLX`), ETFs, forex y cripto en múltiples mercados | Cubre acciones y conjuntos de datos financieros, con restricciones de profundidad o endpoints según plan |
+| **Histórico y frecuencia** | Intervalos desde intradía hasta diario (`1day`) y mensual; el plan gratuito Basic aplica límites frente a planes de pago | Frecuencia diaria y otros intervalos; los parámetros o la profundidad histórica pueden estar limitados en la clave gratuita |
+| **Fechas de publicación** | Actualización diaria al cierre / con retardo en plan gratuito (menor latencia o tiempo real en planes superiores) | Actualización diaria tras el cierre de mercado; los planes de pago amplían límites y eliminan el tope diario |
+| **Autenticación** | Clave de API (`apikey`) | Clave de API (`apikey`) |
+| **Cuotas y condiciones de uso** | Plan gratuito Basic ($0/mes): 8 créditos/minuto y 800 créditos/día; orientado a evaluación y uso interno, no a uso comercial | Plan gratuito estándar: 25 peticiones/día; los planes de pago elevan el límite y eliminan el tope diario |
+| **Facilidad de descarga** | API REST sencilla mediante parámetros HTTP con respuesta JSON/CSV | API REST sencilla mediante parámetros (`function`, `symbol`, `apikey`) |
+| **Enlace oficial** | https://twelvedata.com/pricing | https://www.alphavantage.co/ |
 
-## 8. Opciones de almacenamiento
+### Justificación de la elección
 
-**Puedes completar todos los requisitos obligatorios de RA1 con los ficheros en local. Se concederán puntos extra si guardas los datos en AWS S3, Azure Data Lake o un servicio similar** y demuestras escritura, lectura desde el ETL y recuperación. También puedes investigar Cloudflare R2 y Supabase Storage. Distingue cuota gratuita mensual de créditos temporales o de estudiante y revisa las condiciones de tu cuenta.
+La opción elegida es **Twelve Data** (plan gratuito Basic):
 
-Un bucket es un contenedor de ficheros. Puedes conservar prefijos `raw/`, `clean/` y `curated/`. Supabase Storage guarda ficheros; las tablas PostgreSQL corresponden al warehouse de RA2. No subas credenciales a GitHub.
+* **Cuota diaria:** 800 créditos/día (frente a 25 peticiones/día en el plan gratuito estándar de Alpha Vantage).
+* **Formato y endpoints:** respuesta estructurada en JSON/CSV desde su endpoint REST para series temporales (`time_series`, `interval=1day`).
 
-## 9. Comprueba y publica
+### Comprobaciones realizadas en Twelve Data
 
-```bash
-uv run pytest -q
-```
+* **Fecha de comprobación:** `2026-12-17`
+* **Endpoint de prueba:** `https://api.twelvedata.com/time_series?symbol=AAPL&interval=1day&outputsize=5&apikey=TU_API_KEY` *(sin incluir API keys reales)*
 
-El repositorio incluye comprobaciones de universo configurable, fallos que conservan el artefacto, integridad raw y estabilidad de la API. GitHub Actions ejecuta las pruebas al subir cambios.
+> ![alt text](imgs-readme/image-3.png)
 
-Para construir una imagen de la API, después de publicar tu nombre y resultado:
+> ![alt text](imgs-readme/image-4.png)
 
-```bash
-docker build -t mi-api-inversion .
-docker run --rm -p 8000:8000 mi-api-inversion
-```
+### Integración con los datos y tablas existentes
 
-Elige un alojamiento que sirva esa API por HTTPS y conserva el artefacto después de reiniciar. No se incluye un despliegue automático ni se contrata un servicio. La URL pública debe devolver directamente el JSON, sin login ni una página HTML. Entrega al profesor tu nombre y la URL completa de `/api/predictions`.
+1. Guardar descargas en su propia ruta (`lake/raw/twelvedata/<descarga>/<TICKER>.json` y su `manifest.json`) sin modificar `lake/raw/yahoo/20261023T182525773928Z/`.
+2. Extraer `ticker`, `date` y `close` conservando la moneda original y aplicando las validaciones de nulos, duplicados `(ticker, date)` y fechas futuras.
+3. Actualizar `lake/clean/prices` particionado por `year` y `month`, regenerar `lake/curated/features`, `lake/curated/features.csv` y `reports/quality.json` con PySpark, y ejecutar `publish.py` para actualizar `artifacts/predictions.json`.
 
-## Continuidad de los RA
+---
 
-- **RA1:** inspeccionar y adaptar el ETL, justificar el lake, aplicar calidad e investigar fuentes. La selección común ya está resuelta; cambiarla es opcional.
-- **RA2:** cargar el warehouse, entrenar y evaluar ML frente a la versión `v1` que hayas conservado.
-- **RA3:** añadir herramientas y agentes, evaluar frente a `v2` y conservar el contrato de la API.
+## 5. Comprobación de la API y pruebas con túneles
+
+### Revisión de artefactos y Swagger (`http://127.0.0.1:8000/docs`)
+
+* Comprobación de `artifacts/predictions.json` (`"student": "Ivan Vallejo"`, `"generated_at": "2026-12-17T18:03:04.303518+00:00"` y 9 elementos en `"predictions"`) y presencia de `reports/quality.json` y `reports/selection.json`.
+* Ejecución de `uv run python -m uvicorn app:app --reload` y dos llamadas consecutivas a `GET /api/predictions` desde Swagger comprobando que `generated_at` permanece igual (`2026-12-17T18:03:04.303518+00:00`).
+
+> ![alt text](imgs-readme/image-5.png)
